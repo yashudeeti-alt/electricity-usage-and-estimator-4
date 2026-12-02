@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electricity Usage Estimator</title>
+<style>
+:root{--bg:#eef2f3;--ink:#12292b;--mute:#5b6f71;--panel:#fff;--line:#d3dde0;--teal:#0f4c4e;--amber:#f2a900;--red:#b3261e;--ok:#1b7a4b}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1819;--ink:#e6f0f0;--mute:#8fa5a7;--panel:#132426;--line:#274043;--teal:#7fd1cf;--amber:#f2a900;--red:#ff8a80;--ok:#6fd59b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{background:#0f3a3c;color:#eaf5f4;padding:28px 5vw;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
+h1{margin:0;font:600 26px/1.2 Georgia,"Times New Roman",serif}
+header p{margin:4px 0 0;color:#a9c9c8}
+.meter{background:#061a1b;border:2px solid #2c5f61;border-radius:8px;padding:10px 18px;text-align:right}
+.meter b{display:block;font:700 34px/1.1 "Courier New",monospace;color:var(--amber);letter-spacing:3px}
+.meter span{font-size:12px;color:#a9c9c8}
+main{padding:24px 5vw;display:grid;gap:24px;max-width:1300px;margin:auto}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:20px}
+h2{margin:0 0 14px;font-size:17px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.stat{border-left:4px solid var(--amber);padding:2px 12px}.stat b{font-size:22px;display:block}.stat span{color:var(--mute);font-size:13px}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;align-items:end}
+label{font-size:13px;color:var(--mute);display:grid;gap:4px}
+input,select,button{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+button{background:var(--teal);color:#fff;border-color:var(--teal);cursor:pointer;font-weight:600}
+@media(prefers-color-scheme:dark){button{color:#06201f}}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button.del{background:transparent;color:var(--red);border-color:var(--line);padding:3px 8px}
+:focus-visible{outline:3px solid var(--amber);outline-offset:1px}
+.err{color:var(--red);margin:10px 0 0;font-size:14px}.err:empty{display:none}
+.live{margin-top:10px;color:var(--mute)}.live b{color:var(--ink)}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}.bar input{flex:1;min-width:160px}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:600}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.pg{display:flex;gap:10px;align-items:center;margin-top:12px;color:var(--mute)}
+.warn{list-style:none;margin:0;padding:0}.warn li{padding:6px 10px;border-left:4px solid var(--red);margin-bottom:6px;background:var(--bg)}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--red);font-weight:600}
+svg text{fill:var(--mute);font-size:11px}
+#toast{position:fixed;bottom:20px;right:20px;background:var(--teal);color:#fff;padding:10px 16px;border-radius:4px;display:none}
+</style></head><body>
+<header>
+ <div><h1>Electricity Usage Estimator</h1><p>Wattage × hours × days × rate = what your appliances really cost.</p></div>
+ <div class="meter"><b id="mKwh">000000</b><span>kWh recorded across all entries</span></div>
+</header>
+<main>
+<section><h2>Add an appliance</h2>
+ <form id="f">
+  <label>Appliance<input name="name" maxlength="60" required placeholder="e.g. Ceiling fan"></label>
+  <label>Category<select name="category" id="cat"></select></label>
+  <label>Power (watts)<input name="watts" type="number" step="any" required></label>
+  <label>Hours per day<input name="hours" type="number" step="any" required></label>
+  <label>Days used<input name="days" type="number" value="30"></label>
+  <label>Quantity<input name="quantity" type="number" value="1"></label>
+  <label>Rate per kWh<input name="rate" type="number" step="any" id="rate"></label>
+  <label>Month<input name="month" type="month" id="month"></label>
+  <button>Save appliance</button>
+ </form>
+ <div class="live" id="live">Enter watts and hours to preview the cost.</div>
+ <div class="err" id="err" role="alert"></div>
+</section>
+
+<section><h2>Summary</h2>
+ <div class="stats" id="stats"></div>
+</section>
+
+<div class="cols">
+ <section><h2>Cost by category</h2><div id="cCat"></div></section>
+ <section><h2>Monthly cost trend</h2><div id="cMon"></div></section>
+ <section><h2>Warnings</h2><ul class="warn" id="warn"></ul><h2 style="margin-top:18px">Top 5 costliest</h2><div class="tw"><table id="top"></table></div></section>
+</div>
+
+<section><h2>Report chart (Matplotlib)</h2><img id="mpl" alt="Matplotlib charts of cost by category, monthly trend and top appliances" style="max-width:100%"><div class="err" id="mplmsg" style="display:block"></div></section>
+
+<section><h2>Records</h2>
+ <div class="bar">
+  <input id="q" placeholder="Search by appliance name" aria-label="Search">
+  <select id="fc" aria-label="Filter category"><option value="">All categories</option></select>
+  <a href="/api/export.csv"><button type="button" class="ghost">Export CSV</button></a>
+  <a href="/api/export.txt"><button type="button" class="ghost">Export audit log</button></a>
+  <a href="/api/export.md"><button type="button" class="ghost">Export Markdown</button></a>
+  <button type="button" class="ghost" onclick="document.getElementById('imp').click()">Import CSV</button>
+  <input type="file" id="imp" accept=".csv" hidden>
+  <button type="button" class="ghost" id="reset">Reset sample data</button>
+ </div>
+ <div class="err" id="ierr"></div>
+ <div class="tw"><table id="tbl"></table></div>
+ <div class="pg"><button class="ghost" id="prev">Previous</button><span id="pi"></span><button class="ghost" id="next">Next</button></div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+<script>
+const $=id=>document.getElementById(id), PAGE=10; let page=0, rows=[];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";setTimeout(()=>e.style.display="none",2200)}
+async function api(u,o){const r=await fetch(u,o);return {ok:r.ok,data:await r.json()}}
+
+async function init(){
+ const m=(await api("/api/meta")).data;
+ $("cat").innerHTML=m.categories.map(c=>`<option>${c}</option>`).join("");
+ $("fc").innerHTML+=m.categories.map(c=>`<option>${c}</option>`).join("");
+ $("rate").value=m.default_rate; $("month").value=new Date().toISOString().slice(0,7);
+ refresh();
+}
+async function refresh(){await Promise.all([loadRows(),loadSummary()]);const i=$("mpl");i.style.display="";$("mplmsg").textContent="";i.onerror=()=>{i.style.display="none";$("mplmsg").textContent="Install matplotlib (pip install matplotlib) to see this chart. The SVG charts above work without it."};i.src="/api/chart.png?"+Date.now()}
+
+async function loadRows(){
+ rows=(await api(`/api/records?q=${encodeURIComponent($("q").value)}&category=${encodeURIComponent($("fc").value)}`)).data;
+ const pages=Math.max(1,Math.ceil(rows.length/PAGE)); page=Math.min(page,pages-1);
+ const s=rows.slice(page*PAGE,page*PAGE+PAGE);
+ $("tbl").innerHTML="<tr><th>Appliance</th><th>Category</th><th>Month</th><th class=n>Watts</th><th class=n>Qty</th><th class=n>Hrs/day</th><th class=n>Days</th><th class=n>kWh</th><th class=n>Cost</th><th></th></tr>"+
+  (s.length?s.map(r=>`<tr><td>${esc(r.name)}</td><td>${r.category}</td><td>${r.month}</td><td class=n>${r.watts}</td><td class=n>${r.quantity}</td><td class=n>${r.hours}</td><td class=n>${r.days}</td><td class=n>${r.kwh}</td><td class=n>${money(r.cost)}</td><td><button class=del data-id="${r.id}" aria-label="Delete ${esc(r.name)}">Delete</button></td></tr>`).join(""):"<tr><td colspan=10>No records match. Add an appliance above or clear the search.</td></tr>");
+ $("pi").textContent=`Page ${page+1} of ${pages} (${rows.length} records)`;
+ $("prev").disabled=page==0; $("next").disabled=page>=pages-1;
+}
+function bars(el,obj,color){
+ const k=Object.keys(obj); if(!k.length){el.innerHTML="<p>No data yet.</p>";return}
+ const max=Math.max(...Object.values(obj)),w=420,h=k.length*30+10;
+ el.innerHTML=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img">`+k.map((n,i)=>{const bw=obj[n]/max*(w-190);
+  return `<text x="0" y="${i*30+20}">${n}</text><rect x="100" y="${i*30+6}" width="${bw}" height="18" fill="${color}" rx="2"/><text x="${106+bw}" y="${i*30+20}">${money(obj[n])}</text>`}).join("")+"</svg>";
+}
+async function loadSummary(){
+ const s=(await api("/api/summary")).data;
+ $("mKwh").textContent=String(Math.round(s.total_kwh)).padStart(6,"0");
+ $("stats").innerHTML=[["Total cost",money(s.total_cost)],["Total energy",money(s.total_kwh)+" kWh"],["Average per record",money(s.avg_cost)],["Records",s.count],["Trend",s.trend],["Status",`<span class="${s.status=='Over budget'?'bad':'ok'}">${s.status}</span>`]].map(([l,v])=>`<div class=stat><b>${v}</b><span>${l}</span></div>`).join("");
+ bars($("cCat"),s.by_category,"#0f7f82"); bars($("cMon"),s.by_month,"#f2a900");
+ $("warn").innerHTML=s.warnings.length?s.warnings.map(w=>`<li>${esc(w)}</li>`).join(""):"<li style='border-color:var(--ok)'>No warnings. All entries look normal.</li>";
+ $("top").innerHTML=s.top.map(r=>`<tr><td>${esc(r.name)}</td><td class=n>${money(r.cost)}</td></tr>`).join("");
+}
+function preview(){
+ const f=new FormData($("f")),w=+f.get("watts"),h=+f.get("hours"),d=+f.get("days"),q=+f.get("quantity"),r=+f.get("rate");
+ if(w>0&&h>=0&&d>0&&q>0){const k=w*q*h*d/1000;$("live").innerHTML=`Estimate: <b>${k.toFixed(2)} kWh</b> costing <b>${money(k*r)}</b>`}
+}
+$("f").addEventListener("input",preview);
+$("f").addEventListener("submit",async e=>{
+ e.preventDefault(); $("err").textContent="";
+ const r=await api("/api/records",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData($("f"))))});
+ if(!r.ok){$("err").innerHTML=r.data.errors.map(esc).join("<br>");return}
+ toast("Saved "+r.data.name); $("f").reset(); $("rate").value=r.data.rate; $("days").value=30; $("month").value=r.data.month; page=0; refresh();
+});
+$("tbl").addEventListener("click",async e=>{const id=e.target.dataset.id;if(id&&confirm("Delete this record?")){await api("/api/records/"+id,{method:"DELETE"});toast("Deleted");refresh()}});
+$("q").addEventListener("input",()=>{page=0;loadRows()}); $("fc").addEventListener("change",()=>{page=0;loadRows()});
+$("prev").onclick=()=>{page--;loadRows()}; $("next").onclick=()=>{page++;loadRows()};
+$("imp").addEventListener("change",async e=>{
+ const t=await e.target.files[0].text(); const r=await api("/api/import",{method:"POST",body:t}); e.target.value="";
+ $("ierr").innerHTML=r.data.errors.length?`Imported ${r.data.imported} rows. Skipped:<br>`+r.data.errors.map(esc).join("<br>"):"";
+ toast(`Imported ${r.data.imported} rows`); refresh();
+});
+$("reset").onclick=async()=>{if(confirm("Replace all records with the 40 sample entries?")){await api("/api/reset",{method:"POST"});refresh()}};
+init();
+</script></body></html>
